@@ -100,16 +100,15 @@ try {
 
 /* ---------- wisp server ---------- */
 
-const DEFAULT_PUBLIC_WISP = "wss://ela.next-education-learning.sbs/wisp/";
+const DEFAULT_PUBLIC_WISP =
+	(location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
 
 function isLocalHost() {
 	return ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 }
 
-// On localhost, use the bundled server. Elsewhere, prefer the wisp endpoint
-// published in wisp-config.json (kept current by scripts/tunnel.cjs when the
-// owner's machine is running its Cloudflare tunnel), falling back to the
-// default community server.
+// Prefer this deployment's own Wisp Function on every host. A saved custom
+// endpoint or an optional wisp-config.json can still override it.
 function defaultWisp() {
 	if (isLocalHost()) {
 		return (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + "/wisp/";
