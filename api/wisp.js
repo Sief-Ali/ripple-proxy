@@ -28,6 +28,10 @@ server.on("upgrade", (req, socket, head) => {
 		return;
 	}
 
+	// Vercel rewrites /wisp/* to /api/wisp, changing req.url. wisp-js decides
+	// between the multiplexed Wisp protocol and legacy WSProxy mode using
+	// request.url.endsWith("/"). Restore the public endpoint path before routing.
+	req.url = "/wisp/";
 	wispServer.routeRequest(req, socket, head);
 });
 
