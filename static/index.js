@@ -31,6 +31,7 @@ const PREFIX = __uv$config.prefix;
 const connection = new BareMux.BareMuxConnection(ROOT + "baremux/worker.js");
 
 let ready = false;
+let bootStage = "page initialization";
 let frameURL = ""; // raw URL currently loaded in the iframe
 let nextTabId = 1;
 
@@ -183,12 +184,14 @@ async function probeWisp(url, timeoutMs = 6000) {
 }
 
 async function resolveWisp() {
-	const candidates = [];
-	const stored = getStoredWisp();
-	if (stored) candidates.push(stored);
+	// Prefer this deployment's own Wisp endpoint. A previously saved community
+	// server may still complete the WebSocket upgrade without speaking the
+	// expected Wisp protocol, so it must not shadow the same-origin endpoint.
+	const candidates = [defaultWisp()];
 	const discovered = await discoverWisp();
 	if (!candidates.includes(discovered)) candidates.push(discovered);
-	if (!candidates.includes(DEFAULT_PUBLIC_WISP)) candidates.push(DEFAULT_PUBLIC_WISP);
+	const stored = getStoredWisp();
+	if (stored && !candidates.includes(stored)) candidates.push(stored);
 
 	for (const candidate of candidates) {
 		if (await probeWisp(candidate)) return candidate;
@@ -309,6 +312,7 @@ function loadIntoFrame(url) {
 window.addEventListener("load", async () => {
 	setStatus("", "Starting…");
 	try {
+		bootStage = "service worker refresh";
 		// One-time-per-session service worker refresh: guarantees version
 		// updates take effect (stale workers were a recurring failure) and
 		// that registrations carry the updateViaCache:none flag. Also cleans
@@ -321,10 +325,14 @@ window.addEventListener("load", async () => {
 			}
 		} catch {}
 
+		bootStage = "service worker registration";
 		await registerSW();
-		// Probe stored > discovered (owner's tunnel) > default; use the first
-		// server that actually accepts a connection.
+
+		bootStage = "Wisp endpoint selection";
 		const wispUrl = await resolveWisp();
+		console.info("[Ripple] Selected Wisp endpoint:", wispUrl);
+
+		bootStage = "Epoxy transport initialization";
 		if ((await connection.getTransport()) !== ROOT + "epoxy/index.mjs") {
 			await connection.setTransport(ROOT + "epoxy/index.mjs", [{ wisp: wispUrl }]);
 		}
@@ -335,8 +343,12 @@ window.addEventListener("load", async () => {
 		setTimeout(() => (status.style.opacity = "0"), 2500);
 	} catch (err) {
 		ready = false;
-		setStatus("error", "Proxy unavailable: " + err.message);
-		showError(String(err));
+		const detail = err instanceof Error
+			? `${err.name}: ${err.message}`
+			: typeof err === "string" ? err : JSON.stringify(err);
+		console.error(`[Ripple] Startup failed during ${bootStage}:`, err);
+		setStatus("error", `Startup failed: ${bootStage}`);
+		showError(`Startup failed during ${bootStage}: ${detail || "No error details were provided."}`);
 		updateAbout();
 		hideBootVeil();
 	}
